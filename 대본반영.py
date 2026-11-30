@@ -12,17 +12,26 @@ TXT = ROOT / "대본.txt"
 HEAD = """\
 # FrugalGPT 발표 대본
 # 슬라이드마다 --- 구분선. 저장 후 대본반영.bat 실행 → HTML에 반영 (Live Server 불필요)
-# #01 제목 줄은 메모용(반영 시 대본에 안 들어감). 본문 줄바꿈은 편집·Ctrl+S 대본 창 표시용.
+# #01 제목 줄은 메모용(반영 시 대본에 안 들어감). 빈 줄 = 문단 구분(대본 창에서 끊어 읽는 곳).
 
 """
 
 
+def split_paragraphs(text: str) -> list[str]:
+    return [p for p in (re.sub(r"\s+", " ", x).strip() for x in re.split(r"\n[ \t]*\n", text.strip())) if p]
+
+
 def normalize_script(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
+    # 빈 줄(문단 구분)은 유지, 문단 안의 줄바꿈·공백은 한 칸으로
+    return "\n\n".join(split_paragraphs(text))
 
 
 def wrap_script_for_display(text: str) -> str:
-    text = normalize_script(text)
+    paras = split_paragraphs(text)
+    return "\n\n".join(wrap_paragraph(p) for p in paras)
+
+
+def wrap_paragraph(text: str) -> str:
     if not text:
         return text
     text = re.sub(r"(?<!와)\s+([B-E]는 )", r"\n\1", text)
@@ -95,9 +104,8 @@ def parse_txt_by_slide(raw: str) -> dict[int, str]:
                 continue
             if s.startswith("#"):
                 continue
-            if s:
-                body.append(s)
-        joined = " ".join(body)
+            body.append(s)
+        joined = "\n".join(body).strip()
         text = wrap_script_for_display(joined) if joined else ""
         if slide_no is not None and text:
             out[slide_no] = text
