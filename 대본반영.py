@@ -12,7 +12,7 @@ TXT = ROOT / "대본.txt"
 HEAD = """\
 # FrugalGPT 발표 대본
 # 슬라이드마다 --- 구분선. 저장 후 대본반영.bat 실행 → HTML에 반영 (Live Server 불필요)
-# #01 제목 줄은 메모용(반영 시 대본에 안 들어감). 본문 줄바꿈은 편집용—반영 시 한 문단으로 합쳐짐.
+# #01 제목 줄은 메모용(반영 시 대본에 안 들어감). 본문 줄바꿈은 편집·Ctrl+S 대본 창 표시용.
 
 """
 
@@ -77,19 +77,31 @@ def export_txt():
 
 
 def parse_txt(raw: str) -> list[str]:
+    return list(parse_txt_by_slide(raw).values())
+
+
+def parse_txt_by_slide(raw: str) -> dict[int, str]:
     raw = raw.lstrip("\ufeff")
     blocks = re.split(r"\r?\n---\r?\n", raw)
-    scripts: list[str] = []
+    out: dict[int, str] = {}
     for block in blocks:
-        lines = []
+        slide_no: int | None = None
+        body: list[str] = []
         for line in block.splitlines():
-            if line.strip().startswith("#"):
+            s = line.strip()
+            m = re.match(r"#\s*(\d{1,2})\s+", s)
+            if m and slide_no is None:
+                slide_no = int(m.group(1))
                 continue
-            lines.append(line)
-        text = normalize_script("\n".join(lines))
-        if text:
-            scripts.append(text)
-    return scripts
+            if s.startswith("#"):
+                continue
+            if s:
+                body.append(s)
+        joined = " ".join(body)
+        text = wrap_script_for_display(joined) if joined else ""
+        if slide_no is not None and text:
+            out[slide_no] = text
+    return out
 
 
 def format_txt():
@@ -124,26 +136,41 @@ def format_txt():
 
 def apply_txt():
     html = HTML.read_text(encoding="utf-8")
-    scripts = parse_txt(TXT.read_text(encoding="utf-8"))
+    by_slide = parse_txt_by_slide(TXT.read_text(encoding="utf-8"))
     slides = slide_order(html)
-    if len(scripts) != len(slides):
-        print(
-            f"오류: 대본 블록 {len(scripts)}개, 슬라이드 {len(slides)}개 — 개수를 맞춰 주세요."
-        )
+    nums = [int(re.search(r"slide-(\d+)", sid).group(1)) for sid in slides]
+    missing = [n for n in nums if n not in by_slide]
+    if missing:
+        print(f"오류: 슬라이드 {missing}에 대응하는 대본 블록(# {missing[0]:02d})이 없습니다.")
         sys.exit(1)
-    for sid, script in zip(slides, scripts):
-        pattern = (
-            rf'(<section id="{re.escape(sid)}"[^>]*>.*?<template class="script">)'
-            rf".*?"
-            rf"(</template>)"
+    for sid in slides:
+        n = int(re.search(r"slide-(\d+)", sid).group(1))
+        script = by_slide[n]
+        sec = re.search(
+            rf'<section id="{re.escape(sid)}"[^>]*>.*?</section>',
+            html,
+            re.DOTALL,
         )
-        repl = rf"\1{script}\2"
-        new_html, n = re.subn(pattern, repl, html, count=1, flags=re.DOTALL)
-        if n != 1:
-            print(f"오류: {sid} 반영 실패")
+        if not sec:
+            print(f"오류: {sid} 섹션 없음")
             sys.exit(1)
-        html = new_html
+        block = sec.group(0)
+        new_block, hits = re.subn(
+            r"(<template class=\"script\">).*?(</template>)",
+            lambda m: m.group(1) + script + m.group(2),
+            block,
+            count=1,
+            flags=re.DOTALL,
+        )
+        if hits != 1:
+            print(f"오류: {sid} 대본 반영 실패")
+            sys.exit(1)
+        html = html[: sec.start()] + new_block + html[sec.end() :]
     HTML.write_text(html, encoding="utf-8")
+    if len(by_slide) != len(slides):
+        print(
+            f"참고: 대본 {len(by_slide)}장, HTML 슬라이드 {len(slides)}장 (번호로만 매칭)"
+        )
     print(f"HTML 반영 완료 ({len(slides)}장)")
 
 
