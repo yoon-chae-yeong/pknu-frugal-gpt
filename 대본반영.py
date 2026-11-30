@@ -25,7 +25,7 @@ def wrap_script_for_display(text: str) -> str:
     text = normalize_script(text)
     if not text:
         return text
-    text = re.sub(r"\s+([B-E]는 )", r"\n\1", text)
+    text = re.sub(r"(?<!와)\s+([B-E]는 )", r"\n\1", text)
     for sep in ("첫째,", "둘째,", "셋째,"):
         text = re.sub(rf"\s+({re.escape(sep)})", r"\n\1", text)
     parts = re.split(r"(?<=[.?!?])\s+", text)
